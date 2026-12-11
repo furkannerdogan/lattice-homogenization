@@ -14,7 +14,7 @@ import numpy as np
 
 from . import inp, mesh, results, solver
 
-MESH_VERSION = 1          # bump when mesh.py changes the meshes it builds (invalidates cached results)
+MESH_VERSION = 2          # bump when mesh.py changes the meshes it builds (invalidates cached results); 2: fixed gyroid geometry
 
 
 def tag(pattern, rho, n_t):
@@ -51,7 +51,9 @@ def run_cell(pattern, rho, n_t, job_dir, ccx, E=inp.E_PLA, nu=inp.NU_PLA, n_ext=
                checks=chk, source='calculix', mesh_version=MESH_VERSION,
                tests={k: dict(sigma=v['sigma_voigt'].tolist(), eps=v['eps_voigt'].tolist()) for k, v in vt.items()},
                steps=[s['name'] for s in meta['steps']], time_mesh=t1 - t0, time_solve=t2 - t1,
-               quality=mesh.quality(m), files=dict(inp=name + '.inp', frd=name + '.frd' if field else None,
+               quality=mesh.quality(m), geometry=m.info.get('geometry'),
+               mesh_info={k: v for k, v in m.info.items() if k not in ('pattern', 'rho', 'geometry')},
+               files=dict(inp=name + '.inp', frd=name + '.frd' if field else None,
                                                    mesh=name + '_mesh.npz'))
     with open(path[:-4] + '_result.json', 'w') as f:
         json.dump(res, f, indent=1, default=float)

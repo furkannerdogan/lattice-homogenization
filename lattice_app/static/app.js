@@ -451,6 +451,17 @@ async function buildMesh() {
       ['volume fraction (target ρ)', `${fmt(d.volume_fraction, 5)} (${S.rho})`], ['build time (s)', d.build_s],
       ['', `Quality (${qq.metric}; 1 = ideal)`], ['min', fmt(qq.min, 3)], ['1st percentile', fmt(qq.p1, 3)], ['median', fmt(qq.median, 3)],
       [qq.metric === 'radius ratio' ? 'elements below 0.1' : 'elements below 0.2', qq.below_0_1 ?? qq.below_0_2]];
+    if (d.geometry) {                                   // gyroid: meshed body against the exact one
+      const g = d.geometry, mi = d.mesh_info;
+      rows[5] = ['h = L / N, grid spacing (mm)', `${fmt(d.h)} (N = ${mi.grid_N}; nominal t_min / n_t = ${fmt(mi.h_nominal)})`];
+      rows.push(['', 'Geometry vs exact body |g| ≤ c* (fixed c* = ' + fmt(mi.level_c, 7) + ')'],
+        ['volume fraction error', `${(100 * g.vf_error).toFixed(3)} %`],
+        ['sheet area error', `${(100 * g.area_error_rel).toFixed(3)} %`],
+        ['surface distance max / rms (× h)', `${fmt(g.dist_max_h, 3)} / ${fmt(g.dist_rms_h, 3)}`],
+        ['surface vertices on |g| = c*: fully / partly / not moved', `${mi.vertices_projected.toLocaleString()} / ${mi.vertices_partly} / ${mi.vertices_not_projected}`],
+        ['curved midside nodes of surface edges: fully / partly / straight', `${mi.midsides_on_surface.toLocaleString()} / ${mi.midsides_partly} / ${(mi.surface_midsides - mi.midsides_on_surface - mi.midsides_partly).toLocaleString()}`],
+        ['min det J / straight det J', fmt(mi.min_detj_ratio, 3)]);
+    }
     $('meshstats').innerHTML = rows.map(([k, v]) => (k === '' ? `<tr class="sec"><td colspan="2">${v}</td></tr>` : `<tr><td>${k}</td><td>${v}</td></tr>`)).join('');
   } catch (e) { toast(e.message); }
   $('meshbtn').disabled = false; $('meshbtn').textContent = 'Build mesh';
@@ -507,6 +518,8 @@ async function loadConvergence() {
   const g0 = Object.values(d.entries)[0].gci;
   $('convnote').innerHTML = g0 ? `Three finest meshes: n_t = ${d.n_t.slice(-3).join(', ')}; r<sub>21</sub> = ${fmt(g0.r21, 3)}, r<sub>32</sub> = ${fmt(g0.r32, 3)}. ` +
     `GCI fine is the estimated relative error band of the finest mesh. Production mesh for ${NAMES[p]}: n_t = ${d.production_nt}.` : '';
+  if (d.geometry) $('convnote').innerHTML += '<br>Geometry error of each level (same exact body at every level): ' + d.geometry.map((g, k) =>
+    `n_t = ${d.n_t[k]}: volume fraction ${(100 * g.vf_error).toFixed(3)} %, area ${(100 * g.area_error_rel).toFixed(2)} %`).join('; ') + '.';
 }
 
 // ------------------------------------------------------------------ fields tab

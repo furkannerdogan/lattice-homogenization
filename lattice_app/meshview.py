@@ -51,7 +51,8 @@ def preview(pattern, rho, n_t, n_ext=4):
                size=dict(min=float(np.cbrt(vols.min())), median=float(np.cbrt(np.median(vols))),
                          max=float(np.cbrt(vols.max()))),
                X=_b64(X, np.float32), T=_b64(tris, np.uint32), Ed=_b64(edges, np.uint32),
-               dof_estimate=3 * len(m.nodes))
+               dof_estimate=3 * len(m.nodes), geometry=m.info.get('geometry'),
+               mesh_info={k: v for k, v in m.info.items() if k not in ('pattern', 'rho', 'geometry')})
     if len(_cache) > 12:
         _cache.pop(next(iter(_cache)))
     _cache[key] = out

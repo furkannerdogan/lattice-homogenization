@@ -3,10 +3,12 @@
     grid, cubic          structured hexahedra (tensor grid, graded away from the walls)
     triangles, honeycomb 2D quadrilaterals of the section (gmsh, periodic curves), extruded along x
     gyroid               tetrahedra cut from a periodic Freudenthal background grid (marching tetrahedra,
-                         consistent splitting of prisms and pyramids, Dompierre et al. 1999)
+                         consistent splitting of prisms and pyramids, Dompierre et al. 1999), for the fixed
+                         body |g| <= c*(rho) (lattice.gyroid); every level uses the same algorithm settings
 
 Linear elements are built first and then made quadratic with straight-edge midside nodes:
-C3D20R (Abaqus node order) for hexahedra, C3D10 for tetrahedra. Opposite faces of the cell
+C3D20R (Abaqus node order) for hexahedra, C3D10 for tetrahedra. Gyroid: midside nodes on the sheet
+surface are then moved onto it (curved C3D10), and the geometric error is stored in Mesh.info. Opposite faces of the cell
 have matching nodes by construction; lattice.pbc checks it again when the equations are written.
 
 Mesh density: n_t elements across the thinnest wall (h = t_min / n_t); the extrusion direction of
@@ -79,7 +81,10 @@ def hex_volumes(nodes, h):
 
 
 def element_volumes(m):
-    return hex_volumes(m.nodes, m.elements) if m.etype == 'C3D20R' else tet_volumes(m.nodes, m.elements)
+    if m.etype == 'C3D20R':
+        return hex_volumes(m.nodes, m.elements)
+    from .gyroid import tet10_volumes                          # curved midside nodes count
+    return tet10_volumes(m.nodes, m.elements)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -284,7 +289,12 @@ def _split_pyramid(p, gid):
     return np.vstack([a[:, [0, 1, 2, 4]], a[:, [0, 2, 3, 4]], b[:, [0, 1, 3, 4]], b[:, [1, 2, 3, 4]]])
 
 
-def gyroid_mesh(rho, h, L=L_DEFAULT, snap=0.2, c=None):
+GYROID_SNAP = 0.2        # fixed for every density and mesh level: the refinement stays geometrically similar
+
+
+def gyroid_mesh(rho, h, L=L_DEFAULT, snap=GYROID_SNAP, c=None):
+    """Linear tetrahedra of {|g| <= c} on a periodic Freudenthal grid of spacing L / ceil(L / h).
+    c defaults to the fixed level c*(rho); it is never adjusted to the mesh."""
     c = gyroid_level(rho) if c is None else c
     N = int(np.ceil(L / h))
     g1 = np.linspace(0.0, L, N + 1)
@@ -353,8 +363,10 @@ def gyroid_mesh(rho, h, L=L_DEFAULT, snap=0.2, c=None):
     # cut points closer than `snap` to a face node (which is never snapped) are held at that distance,
     # so no sliver forms at the cell faces; identical on periodic images
     on_face = (ii == 0) | (ii == N) | (jj == 0) | (jj == N) | (kk == 0) | (kk == N)
+    w_free = w.copy()
     w = np.where(on_face[ka] & (w < snap), snap, w)
     w = np.where(on_face[kb] & (w > 1 - snap), 1 - snap, w)
+    clamped = base + np.where(w != w_free)[0]                # these cut points are off the surface
     cut_xyz = xa + w[:, None] * (xb - xa)
     all_nodes = np.vstack([nodes, cut_xyz])
     cid = lambda a, b: base + np.searchsorted(keys, cut(a, b))
@@ -391,45 +403,39 @@ def gyroid_mesh(rho, h, L=L_DEFAULT, snap=0.2, c=None):
     vol = tet_volumes(all_nodes, tets)
     tets[vol < 0] = tets[vol < 0][:, [0, 2, 1, 3]]
     vol = np.abs(vol)
-    tets = tets[vol > 1e-12 * h ** 3]
+    keep = vol > 1e-12 * h ** 3
+    tets, vol = tets[keep], vol[keep]
+    # surface vertices that are off |g| = c: snapped grid nodes (moved by up to `snap` edge lengths) and
+    # cut points held off a cell-face node. Both are moved onto the surface afterwards; a vertex on a
+    # cell-face plane moves within it, like its periodic image. Each tetrahedron must keep at least 10 %
+    # of its volume, otherwise the vertices involved (with their images) go back half way, repeatedly.
+    from .gyroid import periodic_key, project
+    hg = L / N
+    ids = np.intersect1d(np.concatenate([np.where(phi == 0.0)[0], clamped]), tets)
+    target = np.sign(gyroid_g(*all_nodes[ids].T, L))
+    new, ok = project(all_nodes[ids], target, c, L, max_step=snap * np.sqrt(3) * hg, box=(L, L, L))
+    keys = periodic_key(all_nodes[ids], (L, L, L), L)
+    ok &= ~np.isin(keys, keys[~ok])                          # all images or none
+    ids, new, keys = ids[ok], new[ok], keys[ok]
+    old = all_nodes[ids].copy()
+    all_nodes[ids] = new
+    alpha = np.ones(len(ids))
+    for _ in range(12):
+        bad = tet_volumes(all_nodes, tets) < 0.1 * vol
+        if not bad.any():
+            break
+        hit = np.isin(ids, tets[bad])
+        hit |= np.isin(keys, keys[hit])                      # periodic images move back together
+        alpha[hit] = np.where(alpha[hit] > 0.1, alpha[hit] * 0.5, 0.0)
+        all_nodes[ids] = old + alpha[:, None] * (new - old)
+    n_back = int((~ok).sum()) + int((alpha == 0).sum())
+    n_part = int(((alpha > 0) & (alpha < 1)).sum())
+    ids = ids[alpha == 1]
     used = np.unique(tets)
     remap = -np.ones(len(all_nodes), dtype=np.int64)
     remap[used] = np.arange(len(used))
-    return all_nodes[used], remap[tets], (L, L, L)
-
-
-def gyroid_mesh_exact(rho, h, L=L_DEFAULT, tol=2e-4, snap=0.2):
-    """gyroid_mesh with the level c corrected so that the meshed volume fraction is rho
-    (secant steps, then bisection if the secant does not settle: snapping makes vf(c) slightly jumpy)."""
-    vf = lambda m: np.abs(tet_volumes(m[0], m[1])).sum() / L ** 3
-    c0 = gyroid_level(rho)
-    m0 = gyroid_mesh(rho, h, L, c=c0, snap=snap)
-    r0 = vf(m0)
-    if abs(r0 - rho) < tol:
-        return (*m0, c0)
-    c1 = c0 * (1 + 0.5 * (rho - r0) / rho)
-    m1 = gyroid_mesh(rho, h, L, c=c1, snap=snap)
-    r1 = vf(m1)
-    for _ in range(6):
-        if abs(r1 - rho) < tol or r1 == r0:
-            break
-        c0, r0, c1 = c1, r1, c1 + (rho - r1) * (c1 - c0) / (r1 - r0)
-        m1 = gyroid_mesh(rho, h, L, c=c1, snap=snap)
-        r1 = vf(m1)
-    if abs(r1 - rho) < tol:
-        return (*m1, c1)
-    lo, hi = gyroid_level(rho) * 0.85, gyroid_level(rho) * 1.15        # vf increases with c
-    best = (abs(r1 - rho), m1, c1)
-    for _ in range(30):
-        c = 0.5 * (lo + hi)
-        m = gyroid_mesh(rho, h, L, c=c, snap=snap)
-        r = vf(m)
-        if abs(r - rho) < best[0]:
-            best = (abs(r - rho), m, c)
-        if abs(r - rho) < tol:
-            break
-        lo, hi = (c, hi) if r < rho else (lo, c)
-    return (*best[1], best[2])
+    stats = dict(grid_N=N, vertices_projected=int(len(ids)), vertices_partly=n_part, vertices_not_projected=n_back)
+    return all_nodes[used], remap[tets], (L, L, L), stats
 
 
 # ---------------------------------------------------------------------------------------------
@@ -446,18 +452,15 @@ def build_mesh(name, rho, n_t=2, n_ext=4, L=L_DEFAULT):
         nodes, h8 = extrude(pts, quads, cad_box(name, L)[2], n_ext)
         box = fe_box(name, L)
     elif name == 'gyroid':
-        best = None
-        for snap in (0.2, 0.17, 0.23, 0.14, 0.26):          # vf(c) jumps on coarse grids: try a few snaps
-            nodes, t4, box, c = gyroid_mesh_exact(rho, h, L, snap=snap)
-            err = abs(np.abs(tet_volumes(nodes, t4)).sum() / np.prod(box) - rho)
-            if best is None or err < best[0]:
-                best = (err, nodes, t4, box, c)
-            if err < 2e-4:
-                break
-        _, nodes, t4, box, c = best
+        from . import gyroid
+        c = gyroid_level(rho)
+        nodes, t4, box, st = gyroid_mesh(rho, h, L, c=c)
+        hg = L / st['grid_N']                                   # actual grid spacing: the refinement measure
         q_nodes, t10 = make_quadratic(nodes, t4, TET_EDGES)
-        return Mesh(q_nodes, t10, 'C3D10', box, dict(pattern=name, rho=rho, n_t=n_t, h=h, t_min=tmin,
-                                                     level_c=c, level_c_exact=gyroid_level(rho)))
+        q_nodes, cs = gyroid.curve_midsides(q_nodes, t10, box, c, L, hg)
+        geo = gyroid.geometry_error(q_nodes, t10, box, rho, c, L, hg)
+        return Mesh(q_nodes, t10, 'C3D10', box, dict(pattern=name, rho=rho, n_t=n_t, h=hg, h_nominal=h, t_min=tmin,
+                                                     level_c=c, snap=GYROID_SNAP, **st, **cs, geometry=geo))
     else:
         raise ValueError(name)
     h8 = fix_hex_orientation(nodes, h8)

@@ -84,8 +84,19 @@ Average stress: `sigma_ik = RF_k[i] L_k / V`, V = full cell volume (holes includ
 
 - grid, cubic: structured C3D20R, `n_t` elements across the wall, graded away from it.
 - triangles, honeycomb: periodic all-quad section mesh (gmsh), extruded in 4 layers, C3D20R.
-- gyroid: C3D10 from marching tetrahedra on a periodic grid; the level c is corrected so the
-  meshed density is exact (the gyroid shape changes by O(h^2)).
+- gyroid: C3D10 from marching tetrahedra on a periodic grid of spacing h = L / N. The body is fixed:
+  |g| <= c*(rho) with c* from `lattice/data/gyroid_levels.json` (scripts/gyroid_levels.py, error < 1e-6),
+  never adjusted to the mesh, and the algorithm settings (snap = 0.2) are the same at every level, so a
+  refinement study measures discretization error only. Surface vertices and the midside nodes of
+  surface edges are moved onto |g| = c* (curved C3D10; nodes on a cell face move within it, with their
+  periodic images); an element whose det J would fall below 0.2 of its straight value keeps those nodes
+  partly or fully straight. Each mesh reports its geometric error against the exact body: volume
+  fraction, sheet area, distance of the surface (Mesh.info['geometry'], shown in the app's Mesh tab).
+  At rho = 0.3: n_t = 2 / 2.5 / 3 / 4 give volume-fraction errors 3e-4 / 6e-5 / 1.3e-4 / 1e-5 and area
+  errors 7e-4 / 4e-4 / 6e-4 / 2e-4. n_t = 1.5 is too coarse for the sheet (area errors 5-12 %) and is
+  not a valid refinement level. Until mesh version 2 the level c was re-fitted at every mesh so the
+  meshed volume matched rho exactly; that changed the body from level to level and mixed geometric
+  with discretization error (the bundled gyroid results are from those meshes).
 - Opposite faces carry matching nodes by construction; deck generation stops if they do not.
 
 ## Verification done here (CalculiX 2.21)

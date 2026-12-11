@@ -94,19 +94,10 @@ def gyroid_g(x, y, z, L=L_DEFAULT):
             + np.cos(k * z) * np.sin(k * x))
 
 
-_GYROID_SAMPLES = None
-
-
-def gyroid_level(rho, N=200):
-    """Level c with vol{|g| <= c} = rho, from |g| at N^3 cell-centred points (midpoint rule)."""
-    global _GYROID_SAMPLES
-    if _GYROID_SAMPLES is None or _GYROID_SAMPLES[0] != N:
-        c = (np.arange(N) + 0.5) / N
-        X, Y = np.meshgrid(c, c, indexing='ij')
-        vals = [np.abs(gyroid_g(X, Y, np.full_like(X, z), 1.0)).ravel() for z in c]
-        _GYROID_SAMPLES = (N, np.sort(np.concatenate(vals)))
-    s = _GYROID_SAMPLES[1]
-    return float(s[min(len(s) - 1, int(round(rho * len(s))))])
+def gyroid_level(rho):
+    """Level c with vol{|g| <= c} = rho V, fixed per density (lattice/data/gyroid_levels.json)."""
+    from .gyroid import level
+    return level(rho)
 
 
 def wall_segments(name):

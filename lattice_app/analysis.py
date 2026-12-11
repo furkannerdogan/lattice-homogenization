@@ -313,8 +313,13 @@ class Analysis:
         if len(lv) < 2:
             return dict(ok=False, message='need at least two mesh levels')
         tmin = smallest_feature(pattern, rho)
-        levels = [dict(h=tmin / nt, n_t=nt, nodes=r.get('nodes'), C=post.symmetrize(np.array(r['C']), pattern).tolist())
+        # h: the mesh's own size measure where the run recorded it (gyroid: actual grid spacing L / N),
+        # else the nominal t_min / n_t
+        levels = [dict(h=r.get('h') or tmin / nt, n_t=nt, nodes=r.get('nodes'),
+                       C=post.symmetrize(np.array(r['C']), pattern).tolist(), geometry=r.get('geometry'))
                   for nt, r in lv.items()]
         st = convergence.study(levels, post.independent_entries(pattern))
-        st.update(ok=True, pattern=pattern, rho=rho, t_min=tmin, production_nt=PRODUCTION_NT.get(pattern))
+        geo = sorted(((d['h'], d['geometry']) for d in levels), key=lambda t: -t[0])
+        st.update(ok=True, pattern=pattern, rho=rho, t_min=tmin, production_nt=PRODUCTION_NT.get(pattern),
+                  geometry=[g for _, g in geo] if all(g for _, g in geo) else None)
         return st

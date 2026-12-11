@@ -117,9 +117,11 @@ Materials: C scales with E_s at fixed nu_s, so a new material with nu_s = 0.35 u
 at once. A material with another nu_s needs its own runs (Jobs tab); until then the explorer shows no data
 for it. Add materials in *Settings > Materials*, each with the source of its values.
 
-Gyroid: CalculiX runs are switched off in the app (refinement is oscillatory and fine meshes reach
-~470k nodes); the app shows the bundled Abaqus and CalculiX gyroid results. For the other cells, check the
-node count in the Mesh tab before queueing large runs.
+Gyroid: CalculiX runs are switched off in the app (fine meshes reach ~470k nodes); the app shows the
+bundled Abaqus and CalculiX gyroid results. Those were meshed before mesh version 2, which fixes the gyroid
+body for all mesh levels and reports each mesh's geometric error (docs/pipeline.md); new gyroid runs from
+the command line use version 2. For the other cells, check the node count in the Mesh tab before queueing
+large runs.
 
 ## Read-only web version
 
