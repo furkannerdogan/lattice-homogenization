@@ -93,13 +93,23 @@ Average stress: `sigma_ik = RF_k[i] L_k / V`, V = full cell volume (holes includ
   partly or fully straight. Each mesh reports its geometric error against the exact body: volume
   fraction, sheet area, distance of the surface (Mesh.info['geometry'], shown in the app's Mesh tab).
   At rho = 0.3: n_t = 2 / 2.5 / 3 / 4 give volume-fraction errors 3e-4 / 6e-5 / 1.3e-4 / 1e-5 and area
-  errors 7e-4 / 4e-4 / 6e-4 / 2e-4. n_t = 1.5 is too coarse for the sheet (area errors 5-12 %) and is
-  not a valid refinement level. Until mesh version 2 the level c was re-fitted at every mesh so the
+  errors 7e-4 / 4e-4 / 6e-4 / 2e-4. n_t = 1.5 is too coarse for the sheet: at rho <= 0.4 the area
+  error is 5-12 %, at rho >= 0.5 the volume-fraction error 0.4-0.7 % (absolute). Use n_t >= 2 as
+  refinement levels. Until mesh version 2 the level c was re-fitted at every mesh so the
   meshed volume matched rho exactly; that changed the body from level to level and mixed geometric
   with discretization error (the bundled gyroid results are from those meshes).
 - Opposite faces carry matching nodes by construction; deck generation stops if they do not.
 
 ## Verification done here (CalculiX 2.21)
+
+- Gyroid, mesh version 2 (fixed body), rho = 0.4, n_t = 2 / 2.5 / 3 (h = 1.25 / 1.00 / 0.83 mm):
+  C11 = 522.60 / 521.83 / 520.92, C12 = 240.63 / 240.62 / 240.45, C44 = 163.10 / 162.69 / 162.42 MPa,
+  all monotone; observed p = 2.3 (C11) and 1.2 (C44), GCI = 0.43 % and 0.88 %; for C12 the first change
+  is too small for a meaningful p. The bundled Abaqus study (mesh version 1, same levels) gave
+  C12 = 239.38 / 237.99 / 238.10 (oscillating), and its n_t = 1.5 level, which under-resolves the sheet,
+  caused most of the visible scatter. The version-2 values are 0.5-0.9 % above the version-1 values at
+  n_t = 2: the two meshes describe different bodies at finite h (version 1 shifted the level per mesh).
+  rho = 0.3, n_t = 2 / 2.5: C11 = 357.97 / 357.54, C12 = 172.24 / 172.11, C44 = 106.81 / 106.62 MPa.
 
 - Solid cell (C3D20R and C3D10): C equals the bulk PLA stiffness to print precision; UT gives
   E, SS gives G exactly; steps are independent.
